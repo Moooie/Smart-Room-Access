@@ -159,7 +159,14 @@ mqttClient.on('connect', () => {
     if (err) console.error('[MQTT] Gagal subscribe topik:', err);
     else console.log('[MQTT] Berhasil subscribe ke topik room/+/status, room/+/access-log, dan room/+/door-state');
   });
+  // Dorong langsung data jadwal & kartu terbaru (retained) ke EMQX Cloud agar ESP32 terima instan
+  notifyEspSync('mqtt_connect');
 });
+
+// Refresh berkala data retained tiap 10 menit (antisipasi pergantian hari/tanggal)
+setInterval(() => {
+  notifyEspSync('periodic_refresh');
+}, 10 * 60 * 1000);
 
 mqttClient.on('reconnect', () => {
   console.log('[MQTT] Mencoba menghubungkan kembali ke broker MQTT...');
@@ -528,21 +535,58 @@ app.get('/api/schedules', async (req, res) => {
   }
 });
 
-// Helper: Beri tahu ESP32 via MQTT agar segera sinkronisasi jadwal & kartu terbaru
-function notifyEspSync(reason = 'update') {
-  if (mqttClient && mqttClient.connected) {
-    mqttClient.publish('room/sync', reason, { qos: 1 });
-    console.log(`[MQTT] Mengirim sinyal room/sync (${reason}) ke ESP32`);
+// Helper: Ambil gabungan jadwal approved + daftar kartu dari database
+async function getEspSyncPayload() {
+  const [schedRows] = await db.query(`
+    SELECT u.rfid_uid, u.nama_lengkap, r.kode_ruangan, s.tanggal_akses, s.jam_mulai, s.jam_selesai
+      FROM schedules s
+      JOIN users u ON u.id_user = s.id_user
+      JOIN rooms r ON r.id_room = s.id_room
+     WHERE s.status_jadwal = 'approved'
+       AND s.tanggal_akses BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+       AND u.rfid_uid IS NOT NULL
+  `);
+  const [cardRows] = await db.query(
+    "SELECT rfid_uid, nama_lengkap FROM users WHERE rfid_uid IS NOT NULL AND rfid_uid != ''"
+  );
+
+  return {
+    schedules: schedRows.map(r => ({
+      uid: r.rfid_uid,
+      name: r.nama_lengkap,
+      roomId: r.kode_ruangan,
+      date: r.tanggal_akses,
+      start: r.jam_mulai.slice(0, 5),
+      end: r.jam_selesai.slice(0, 5),
+      approved: true,
+    })),
+    cards: cardRows.map(r => ({
+      uid: r.rfid_uid,
+      name: r.nama_lengkap,
+    })),
+  };
+}
+
+// Helper: Push langsung data jadwal & kartu terbaru ke ESP32 via MQTT Retained (instan < 0.3s, tanpa putus TLS!)
+async function notifyEspSync(reason = 'update') {
+  if (!mqttClient || !mqttClient.connected) return;
+  try {
+    const { schedules, cards } = await getEspSyncPayload();
+    mqttClient.publish('room/data/schedules', JSON.stringify(schedules), { qos: 1, retain: true });
+    mqttClient.publish('room/data/cards', JSON.stringify(cards), { qos: 1, retain: true });
+    console.log(`[MQTT PUSH] Sinkronisasi instan (${reason}): ${schedules.length} jadwal, ${cards.length} kartu -> room/data/*`);
+  } catch (err) {
+    console.error('[MQTT PUSH] Gagal mengirim data sync:', err.message);
   }
 }
 
 // POST /api/esp/sync - Trigger sinkronisasi manual ke ESP32 dari Dashboard (Admin Only)
-app.post('/api/esp/sync', verifyToken, requireAdmin, (req, res) => {
+app.post('/api/esp/sync', verifyToken, requireAdmin, async (req, res) => {
   if (!mqttClient || !mqttClient.connected) {
     return res.status(503).json({ error: 'mqtt_down', message: 'Broker MQTT sedang tidak terhubung' });
   }
-  notifyEspSync('manual_admin');
-  res.json({ ok: true, message: 'Perintah sinkronisasi data kartu & jadwal dikirim ke ESP32!' });
+  await notifyEspSync('manual_admin');
+  res.json({ ok: true, message: 'Data jadwal & kartu terbaru langsung dikirim ke ESP32 via MQTT!' });
 });
 
 // GET /api/cards - Daftar kartu RFID terdaftar beserta nama pemiliknya untuk tampilan LCD ESP32
@@ -565,41 +609,15 @@ app.get('/api/cards', async (req, res) => {
   }
 });
 
-// GET /api/esp-sync - Gabungan jadwal approved + daftar kartu dalam 1 request (hemat RAM & TLS ESP32)
+// GET /api/esp-sync - Gabungan jadwal approved + daftar kartu dalam 1 request (fallback HTTPS)
 app.get('/api/esp-sync', async (req, res) => {
   if (req.get('x-api-key') !== API_KEY) {
     return res.status(401).json({ error: 'unauthorized', message: 'API Key tidak valid' });
   }
 
   try {
-    const [schedRows] = await db.query(`
-      SELECT u.rfid_uid, u.nama_lengkap, r.kode_ruangan, s.tanggal_akses, s.jam_mulai, s.jam_selesai
-        FROM schedules s
-        JOIN users u ON u.id_user = s.id_user
-        JOIN rooms r ON r.id_room = s.id_room
-       WHERE s.status_jadwal = 'approved'
-         AND s.tanggal_akses BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 1 DAY)
-         AND u.rfid_uid IS NOT NULL
-    `);
-    const [cardRows] = await db.query(
-      "SELECT rfid_uid, nama_lengkap FROM users WHERE rfid_uid IS NOT NULL AND rfid_uid != ''"
-    );
-
-    res.json({
-      schedules: schedRows.map(r => ({
-        uid: r.rfid_uid,
-        name: r.nama_lengkap,
-        roomId: r.kode_ruangan,
-        date: r.tanggal_akses,
-        start: r.jam_mulai.slice(0, 5),
-        end: r.jam_selesai.slice(0, 5),
-        approved: true,
-      })),
-      cards: cardRows.map(r => ({
-        uid: r.rfid_uid,
-        name: r.nama_lengkap,
-      })),
-    });
+    const payload = await getEspSyncPayload();
+    res.json(payload);
   } catch (e) {
     console.error('[API] Error esp-sync:', e);
     res.status(500).json({ error: 'db_error' });

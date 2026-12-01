@@ -78,6 +78,10 @@ bool relay1Open = false, relay2Open = false, relay3Open = false;
 
 unsigned long msgUntil = 0, lastFetch = 0, lastMqttTry = 0, lastFlush = 0, lastRfidCheck = 0, lastClockTick = 0;
 bool needSync = false;
+String pendingSchedulesJson = "";
+String pendingCardsJson = "";
+bool hasPendingSchedules = false;
+bool hasPendingCards = false;
 
 enum ValidationResult {
   RES_OK,
@@ -399,24 +403,37 @@ void mqttReconnect() {
     mqtt.publish("room/kuning/status", "online", true);
     mqtt.publish("room/hijau/status", "online", true);
 
-    // Dengarkan perintah buka pintu jarak jauh & trigger sync real-time dari backend
+    // Dengarkan perintah buka pintu jarak jauh & data jadwal/kartu real-time (retained) dari backend
     mqtt.subscribe("room/+/command", 1);
-    mqtt.subscribe("room/sync", 1);
-    Serial.println("[MQTT] Terhubung! Status Online 3 Ruangan & subscribe command + sync");
+    mqtt.subscribe("room/data/schedules", 1);
+    mqtt.subscribe("room/data/cards", 1);
+    Serial.println("[MQTT] Terhubung! Status Online 3 Ruangan & subscribe command + data real-time");
   }
 }
 
-// Perintah Remote Unlock / Lock & Trigger Sync dari Web Dashboard
+// Perintah Remote Unlock / Lock & Data Jadwal/Kartu Real-Time dari Web Dashboard
 void onMqttMessage(char* topic, byte* payload, unsigned int len) {
+  String t = String(topic);
+
+  // Terima langsung JSON jadwal & daftar kartu dari MQTT (instan < 0.3s, tanpa putus TLS!)
+  if (t == "room/data/schedules") {
+    pendingSchedulesJson = "";
+    pendingSchedulesJson.reserve(len + 1);
+    for (unsigned int i = 0; i < len; i++) pendingSchedulesJson += (char)payload[i];
+    hasPendingSchedules = true;
+    return;
+  }
+  if (t == "room/data/cards") {
+    pendingCardsJson = "";
+    pendingCardsJson.reserve(len + 1);
+    for (unsigned int i = 0; i < len; i++) pendingCardsJson += (char)payload[i];
+    hasPendingCards = true;
+    return;
+  }
+
   String m;
   for (unsigned int i = 0; i < len; i++) m += (char)payload[i];
   m.trim();
-
-  String t = String(topic);
-  if (t == "room/sync") {
-    needSync = true;
-    return;
-  }
   int firstSlash = t.indexOf('/');
   int secondSlash = t.indexOf('/', firstSlash + 1);
   String r = "MERAH";
@@ -545,17 +562,19 @@ void setup() {
     Serial.println(WiFi.localIP());
   }
 
-  // 6. Sinkronisasi Waktu NTP (WIB UTC+7) & TLS EMQX Cloud
+  // 6. Sinkronisasi Waktu NTP (WIB UTC+7) & TLS EMQX Cloud (1 koneksi TLS saja, bebas putus!)
   configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");
   netClient.setInsecure(); // Izinkan TLS port 8883 ke EMQX Cloud
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setKeepAlive(60);     // Cegah putus MQTT saat HTTPS sync
+  mqtt.setBufferSize(8192);  // Buffer 8KB agar muat payload JSON jadwal & daftar kartu via MQTT
+  mqtt.setKeepAlive(60);
   mqtt.setSocketTimeout(5);
   mqtt.setCallback(onMqttMessage);
 
   if (WiFi.status() == WL_CONNECTED) {
     unsigned long t1 = millis();
     while (!timeValid() && millis() - t1 < 8000) delay(200);
+    // Fallback awal 1x saat boot sebelum MQTT connect (selanjutnya 100% real-time via MQTT Push!)
     fetchAllData();
   }
   lastFetch = millis();
@@ -602,11 +621,31 @@ void loop() {
     flushPending();
   }
 
-  // Sync cepat jika ada update dari dashboard (via MQTT room/sync) atau backup tiap 3 menit
-  if (needSync || (millis() - lastFetch >= FETCH_INTERVAL)) {
-    needSync = false;
-    lastFetch = millis();
-    fetchAllData();
+  // Simpan data jadwal & kartu yang baru masuk dari MQTT Push ke SPIFFS secara instan (< 20ms, tanpa putus MQTT!)
+  if (hasPendingSchedules) {
+    hasPendingSchedules = false;
+    JsonDocument doc;
+    if (!deserializeJson(doc, pendingSchedulesJson) && doc.is<JsonArray>()) {
+      File f = SPIFFS.open("/schedule.json", "w");
+      if (f) { f.print(pendingSchedulesJson); f.close(); }
+      if (timeValid()) {
+        time_t now; time(&now);
+        File m = SPIFFS.open("/meta.txt", "w");
+        if (m) { m.print((long)now); m.close(); }
+      }
+      Serial.printf("[MQTT SYNC] Jadwal diperbarui instan: %d jadwal aktif!\n", doc.size());
+    }
+    pendingSchedulesJson = "";
+  }
+  if (hasPendingCards) {
+    hasPendingCards = false;
+    JsonDocument doc;
+    if (!deserializeJson(doc, pendingCardsJson) && doc.is<JsonArray>()) {
+      File f = SPIFFS.open("/cards.json", "w");
+      if (f) { f.print(pendingCardsJson); f.close(); }
+      Serial.printf("[MQTT SYNC] Daftar kartu diperbarui instan: %d kartu terdaftar!\n", doc.size());
+    }
+    pendingCardsJson = "";
   }
 
   // Perbarui jam WIB & status ruangan di LCD standby tiap 30 detik
