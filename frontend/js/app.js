@@ -18,8 +18,10 @@ let currentLogPage = 1;
 // INITIALIZATION
 // ==========================================================
 document.addEventListener('DOMContentLoaded', async () => {
-  // Set default filter date to today for convenience
-  const today = new Date().toISOString().slice(0, 10);
+  init24HourTimePickers();
+  // Set default filter date to today (waktu lokal)
+  const nowInit = new Date();
+  const today = `${nowInit.getFullYear()}-${String(nowInit.getMonth() + 1).padStart(2, '0')}-${String(nowInit.getDate()).padStart(2, '0')}`;
   const schedDateInput = document.getElementById('schedDate');
   if (schedDateInput) schedDateInput.value = today;
 
@@ -973,6 +975,42 @@ function resetScheduleFilters() {
   loadSchedulesData();
 }
 
+function init24HourTimePickers() {
+  const hourOpts = Array.from({ length: 24 }, (_, i) => {
+    const v = String(i).padStart(2, '0');
+    return `<option value="${v}">${v}</option>`;
+  }).join('');
+  const minOpts = Array.from({ length: 60 }, (_, i) => {
+    const v = String(i).padStart(2, '0');
+    return `<option value="${v}">${v}</option>`;
+  }).join('');
+  document.querySelectorAll('.time24-hour').forEach(el => { el.innerHTML = hourOpts; });
+  document.querySelectorAll('.time24-min').forEach(el => { el.innerHTML = minOpts; });
+  setTime24('schedStartTime', '08:00');
+  setTime24('schedEndTime', '09:00');
+  setTime24('editJamBuka', '07:00');
+  setTime24('editJamTutup', '21:00');
+}
+
+function setTime24(fieldId, hhmm) {
+  const parts = String(hhmm || '00:00').split(':');
+  const h = String(Math.min(23, Math.max(0, parseInt(parts[0] || '0', 10)))).padStart(2, '0');
+  const m = String(Math.min(59, Math.max(0, parseInt(parts[1] || '0', 10)))).padStart(2, '0');
+  const hEl = document.getElementById(`${fieldId}_h`);
+  const mEl = document.getElementById(`${fieldId}_m`);
+  const hiddenEl = document.getElementById(fieldId);
+  if (hEl) hEl.value = h;
+  if (mEl) mEl.value = m;
+  if (hiddenEl) hiddenEl.value = `${h}:${m}`;
+}
+
+function syncTime24(fieldId) {
+  const h = document.getElementById(`${fieldId}_h`)?.value || '00';
+  const m = document.getElementById(`${fieldId}_m`)?.value || '00';
+  const hiddenEl = document.getElementById(fieldId);
+  if (hiddenEl) hiddenEl.value = `${h}:${m}`;
+}
+
 function openScheduleModal() {
   if (!currentUser) {
     openLoginModal();
@@ -980,8 +1018,19 @@ function openScheduleModal() {
   }
   document.getElementById('schedConflictAlert').classList.add('hidden');
   document.getElementById('scheduleForm').reset();
-  const today = new Date().toISOString().slice(0, 10);
-  document.getElementById('schedDate').value = today;
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  document.getElementById('schedDate').value = `${yyyy}-${mm}-${dd}`;
+
+  const startTotal = now.getHours() * 60 + now.getMinutes();
+  const endTotal = Math.min(23 * 60 + 59, startTotal + 30);
+  const startStr = `${String(Math.floor(startTotal / 60)).padStart(2, '0')}:${String(startTotal % 60).padStart(2, '0')}`;
+  const endStr = `${String(Math.floor(endTotal / 60)).padStart(2, '0')}:${String(endTotal % 60).padStart(2, '0')}`;
+  setTime24('schedStartTime', startStr);
+  setTime24('schedEndTime', endStr);
+
   document.getElementById('scheduleModal').classList.remove('hidden');
 }
 
@@ -1420,8 +1469,8 @@ function openRoomHoursModal(room) {
   if (!room) return;
   document.getElementById('editRoomId').value = room.id_room;
   document.getElementById('editRoomLabel').textContent = `${room.nama_ruangan} (${room.kode_ruangan})`;
-  document.getElementById('editJamBuka').value = room.jam_buka || '07:00';
-  document.getElementById('editJamTutup').value = room.jam_tutup || '21:00';
+  setTime24('editJamBuka', room.jam_buka || '07:00');
+  setTime24('editJamTutup', room.jam_tutup || '21:00');
   document.getElementById('roomHoursModal').classList.remove('hidden');
 }
 

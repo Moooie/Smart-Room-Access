@@ -570,12 +570,22 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai <span class="text-rose-500">*</span></label>
-            <input type="time" id="schedStartTime" required class="w-full text-sm px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Mulai (24 Jam) <span class="text-rose-500">*</span></label>
+            <input type="hidden" id="schedStartTime" value="08:00">
+            <div class="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+              <select id="schedStartTime_h" onchange="syncTime24('schedStartTime')" class="time24-hour w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+              <span class="font-bold text-slate-400">:</span>
+              <select id="schedStartTime_m" onchange="syncTime24('schedStartTime')" class="time24-min w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+            </div>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai <span class="text-rose-500">*</span></label>
-            <input type="time" id="schedEndTime" required class="w-full text-sm px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Selesai (24 Jam) <span class="text-rose-500">*</span></label>
+            <input type="hidden" id="schedEndTime" value="09:00">
+            <div class="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+              <select id="schedEndTime_h" onchange="syncTime24('schedEndTime')" class="time24-hour w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+              <span class="font-bold text-slate-400">:</span>
+              <select id="schedEndTime_m" onchange="syncTime24('schedEndTime')" class="time24-min w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+            </div>
           </div>
         </div>
 
@@ -741,12 +751,22 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Buka (Mulai) <span class="text-rose-500">*</span></label>
-            <input type="time" id="editJamBuka" required class="w-full text-sm px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Buka (00:00-23:59) <span class="text-rose-500">*</span></label>
+            <input type="hidden" id="editJamBuka" value="07:00">
+            <div class="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+              <select id="editJamBuka_h" onchange="syncTime24('editJamBuka')" class="time24-hour w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+              <span class="font-bold text-slate-400">:</span>
+              <select id="editJamBuka_m" onchange="syncTime24('editJamBuka')" class="time24-min w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+            </div>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Tutup (Selesai) <span class="text-rose-500">*</span></label>
-            <input type="time" id="editJamTutup" required class="w-full text-sm px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jam Tutup (00:00-23:59) <span class="text-rose-500">*</span></label>
+            <input type="hidden" id="editJamTutup" value="21:00">
+            <div class="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500">
+              <select id="editJamTutup_h" onchange="syncTime24('editJamTutup')" class="time24-hour w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+              <span class="font-bold text-slate-400">:</span>
+              <select id="editJamTutup_m" onchange="syncTime24('editJamTutup')" class="time24-min w-full bg-transparent text-sm font-semibold text-slate-800 focus:outline-none text-center"></select>
+            </div>
           </div>
         </div>
 
