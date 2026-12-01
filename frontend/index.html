@@ -23,7 +23,7 @@
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased">
 
   <!-- Toast Notification Container -->
-  <div id="toastContainer" style="z-index: 9999;" class="fixed top-5 right-5 z-[100] flex flex-col space-y-3 pointer-events-none"></div>
+  <div id="toastContainer" style="z-index: 9999;" class="fixed top-4 left-4 right-4 sm:left-auto sm:top-5 sm:right-5 sm:max-w-sm z-[100] flex flex-col space-y-2.5 pointer-events-none"></div>
 
   <!-- TOP NAVBAR -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
@@ -81,7 +81,8 @@
           </div>
 
           <!-- State: Sudah Login -->
-          <div id="authSection" class="hidden flex items-center space-x-3">
+          <div id="authSection" class="hidden flex items-center space-x-2 sm:space-x-3">
+            <span id="mobileUserRoleBadge" class="sm:hidden text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 whitespace-nowrap">MHS</span>
             <div class="text-right hidden sm:block">
               <div id="userFullName" class="text-sm font-bold text-slate-900 leading-tight">Nama Pengguna</div>
               <div class="flex items-center justify-end space-x-1.5">
@@ -101,19 +102,19 @@
 
     <!-- Mobile Nav Bar -->
     <div class="md:hidden flex border-t border-slate-100 bg-white px-2 py-1 justify-around text-xs">
-      <button onclick="switchTab('rooms')" class="py-2 px-2 text-indigo-600 flex flex-col items-center">
+      <button onclick="switchTab('rooms')" id="mobile-nav-rooms" class="mobile-nav-tab py-2 px-2 text-indigo-600 font-semibold flex flex-col items-center">
         <i class="fa-solid fa-gauge-high text-base"></i>
         <span class="mt-1">Ruangan</span>
       </button>
-      <button onclick="switchTab('schedules')" class="py-2 px-2 text-slate-600 flex flex-col items-center">
+      <button onclick="switchTab('schedules')" id="mobile-nav-schedules" class="mobile-nav-tab py-2 px-2 text-slate-500 flex flex-col items-center">
         <i class="fa-regular fa-calendar-check text-base"></i>
         <span class="mt-1">Jadwal</span>
       </button>
-      <button onclick="switchTab('users')" id="mobileNavUsers" class="py-2 px-2 text-slate-600 flex flex-col items-center">
+      <button onclick="switchTab('users')" id="mobileNavUsers" class="mobile-nav-tab hidden py-2 px-2 text-slate-500 flex flex-col items-center">
         <i class="fa-solid fa-id-card-clip text-base"></i>
         <span class="mt-1">RFID/User</span>
       </button>
-      <button onclick="switchTab('logs')" class="py-2 px-2 text-slate-600 flex flex-col items-center">
+      <button onclick="switchTab('logs')" id="mobile-nav-logs" class="mobile-nav-tab py-2 px-2 text-slate-500 flex flex-col items-center">
         <i class="fa-solid fa-clock-rotate-left text-base"></i>
         <span class="mt-1">Log Akses</span>
       </button>
@@ -196,7 +197,7 @@
 
       <!-- Live Access Log Stream (Auto-updating via WebSocket) -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="px-4 sm:px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center space-x-2">
             <span class="relative flex h-3 w-3">
               <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -389,7 +390,7 @@
             <option value="denied">Denied (Ditolak)</option>
           </select>
 
-          <div class="flex items-center space-x-1 text-xs text-slate-500">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
             <span>Dari:</span>
             <input type="date" id="filterLogStartDate" onchange="loadLogsData(1)" class="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
             <span>Sampai:</span>
@@ -431,7 +432,7 @@
         </div>
 
         <!-- Pagination Controls -->
-        <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+        <div class="px-4 sm:px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
           <div>
             Menampilkan <span id="logRangeStart" class="font-bold">0</span> - <span id="logRangeEnd" class="font-bold">0</span> dari <span id="logTotalCount" class="font-bold">0</span> data
           </div>
@@ -457,7 +458,7 @@
 
   <!-- 1. LOGIN MODAL -->
   <div id="loginModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative max-h-[90vh] overflow-y-auto">
       <button onclick="closeLoginModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
         <i class="fa-solid fa-xmark text-lg"></i>
       </button>
@@ -542,7 +543,7 @@
 
   <!-- 3. PENGAJUAN JADWAL MODAL -->
   <div id="scheduleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 relative">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 relative max-h-[90vh] overflow-y-auto">
       <button onclick="closeScheduleModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
         <i class="fa-solid fa-xmark text-lg"></i>
       </button>
@@ -656,7 +657,7 @@
 
         <!-- RFID UID Section with Windows-Key Style Auto-Formatting & Custom Label -->
         <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <label class="block text-xs font-bold text-slate-800 flex items-center space-x-1.5">
               <i class="fa-solid fa-id-card text-indigo-500"></i>
               <span>Nomor UID Kartu RFID (MFRC522)</span>
@@ -728,7 +729,7 @@
 
   <!-- 6. MODAL UBAH JAM AKSES OPERASIONAL RUANGAN (KHUSUS ADMIN) -->
   <div id="roomHoursModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 relative max-h-[90vh] overflow-y-auto">
       <button onclick="closeRoomHoursModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
         <i class="fa-solid fa-xmark text-lg"></i>
       </button>

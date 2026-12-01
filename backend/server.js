@@ -187,10 +187,18 @@ mqttClient.on('message', async (topic, payload) => {
   try {
     if (kind === 'status') {
       const deviceStatus = rawMsg.trim() === 'online' ? 'online' : 'offline';
-      await db.query('UPDATE rooms SET status_device = ? WHERE kode_ruangan = ?', [deviceStatus, kode]);
-      console.log(`[MQTT] Status perangkat ${kode}: ${deviceStatus}`);
-
-      broadcast('DEVICE_STATUS', { room: kode, status: deviceStatus });
+      // Karena 1 ESP32 mengontrol 3 ruangan, jika LWT offline diterima di MERAH, tandai semua ruangan offline
+      if (deviceStatus === 'offline' && kode === 'MERAH') {
+        await db.query("UPDATE rooms SET status_device = 'offline'");
+        console.log('[MQTT] LWT ESP32 offline -> seluruh ruangan ditandai offline');
+        for (const rCode of ['MERAH', 'KUNING', 'HIJAU']) {
+          broadcast('DEVICE_STATUS', { room: rCode, status: 'offline' });
+        }
+      } else {
+        await db.query('UPDATE rooms SET status_device = ? WHERE kode_ruangan = ?', [deviceStatus, kode]);
+        console.log(`[MQTT] Status perangkat ${kode}: ${deviceStatus}`);
+        broadcast('DEVICE_STATUS', { room: kode, status: deviceStatus });
+      }
       broadcastStats();
     } else if (kind === 'door-state') {
       const doorState = rawMsg.trim() === 'unlocked' ? 'unlocked' : 'locked';
@@ -738,11 +746,13 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
   let actorUserId = null;
   let isAdminActor = false;
   let isAuthorized = false;
+  let unlockDurationMs = DOOR_UNLOCK_DURATION;
 
   // 1. Cek otentikasi via API Key
   if (req.get('x-api-key') === API_KEY) {
     isAuthorized = true;
     isAdminActor = true;
+    unlockDurationMs = 0;
     actorName = 'API Key Operator';
   } else {
     // 2. Cek otentikasi via JWT Bearer Token
@@ -755,15 +765,17 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
         actorName = decoded.nama_lengkap;
 
         if (decoded.role === 'admin') {
-          // Admin memiliki hak akses penuh membuka pintu kapan saja
+          // Admin memiliki hak akses penuh membuka pintu kapan saja (tanpa batas waktu)
           isAuthorized = true;
           isAdminActor = true;
+          unlockDurationMs = 0;
         } else {
           // Dosen / Mahasiswa HANYA boleh jika memiliki jadwal approved yang sedang aktif saat ini
           const [[roomData]] = await db.query('SELECT id_room FROM rooms WHERE kode_ruangan = ?', [kodeUpper]);
           if (roomData) {
             const [[activeSchedule]] = await db.query(
-              `SELECT id_schedule FROM schedules
+              `SELECT id_schedule, TIME_TO_SEC(TIMEDIFF(jam_selesai, CURTIME())) AS remaining_sec
+                 FROM schedules
                 WHERE id_user = ? AND id_room = ? AND status_jadwal = 'approved'
                   AND tanggal_akses = CURDATE()
                   AND CURTIME() BETWEEN jam_mulai AND jam_selesai
@@ -773,6 +785,9 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
 
             if (activeSchedule) {
               isAuthorized = true;
+              unlockDurationMs = (activeSchedule.remaining_sec && activeSchedule.remaining_sec > 0)
+                ? activeSchedule.remaining_sec * 1000
+                : DOOR_UNLOCK_DURATION;
             } else {
               return res.status(403).json({
                 error: 'no_active_schedule',
@@ -799,10 +814,11 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
     });
   }
 
-  // Publish perintah 'unlock' ke topik room/<kode>/command
+  // Publish perintah 'unlock' (Admin bebas) atau 'unlock:<detik>' (User sesuai sisa jadwal)
   const topicCmd = `room/${kode}/command`;
+  const mqttPayload = isAdminActor ? 'unlock' : `unlock:${Math.max(4, Math.ceil(unlockDurationMs / 1000))}`;
 
-  mqttClient.publish(topicCmd, 'unlock', { qos: 1 }, async (publishErr) => {
+  mqttClient.publish(topicCmd, mqttPayload, { qos: 1 }, async (publishErr) => {
     if (publishErr) {
       console.error('[MQTT] Publish command failed:', publishErr);
       return res.status(502).json({ error: 'publish_failed', message: 'Gagal mengirim sinyal ke broker MQTT' });
@@ -811,12 +827,12 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
     try {
       // Perbarui status pintu di database
       await db.query("UPDATE rooms SET status_pintu = 'unlocked' WHERE kode_ruangan = ?", [kodeUpper]);
-      console.log(`[REMOTE] Pintu ${kodeUpper} dibuka secara remote oleh ${actorName}`);
+      console.log(`[REMOTE] Pintu ${kodeUpper} dibuka secara remote oleh ${actorName} (${mqttPayload})`);
 
-      // Broadcast update status pintu; jika bukan admin, jadwalkan relock otomatis
-      broadcast('DOOR_STATUS', { room: kodeUpper, status: 'unlocked', duration: isAdminActor ? 0 : DOOR_UNLOCK_DURATION });
+      // Broadcast update status pintu; jika bukan admin, jadwalkan relock otomatis sesuai sisa jadwal
+      broadcast('DOOR_STATUS', { room: kodeUpper, status: 'unlocked', duration: isAdminActor ? 0 : unlockDurationMs });
       if (!isAdminActor) {
-        scheduleDoorRelock(kodeUpper);
+        scheduleDoorRelock(kodeUpper, unlockDurationMs);
       } else if (doorRelockTimers[kodeUpper]) {
         clearTimeout(doorRelockTimers[kodeUpper]);
         delete doorRelockTimers[kodeUpper];
@@ -851,8 +867,8 @@ app.post('/api/rooms/:kode/unlock', async (req, res) => {
         ok: true,
         message: isAdminActor
           ? `Pintu ${kodeUpper} berhasil dibuka (tetap terbuka sampai dikunci oleh Admin)`
-          : `Pintu ${kodeUpper} berhasil dibuka selama ${DOOR_UNLOCK_DURATION / 1000} detik`,
-        duration: isAdminActor ? 0 : DOOR_UNLOCK_DURATION
+          : `Pintu ${kodeUpper} berhasil dibuka sesuai jadwal aktif Anda`,
+        duration: isAdminActor ? 0 : unlockDurationMs
       });
     } catch (dbErr) {
       console.error('[API] Error updating door unlock state in DB:', dbErr);

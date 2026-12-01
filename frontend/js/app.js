@@ -245,6 +245,7 @@ function updateAuthUI(user) {
   const auth = document.getElementById('authSection');
   const nameEl = document.getElementById('userFullName');
   const roleBadge = document.getElementById('userRoleBadge');
+  const mobileRoleBadge = document.getElementById('mobileUserRoleBadge');
   const nimNipEl = document.getElementById('userNimNip');
   const adminBadgeTag = document.getElementById('adminBadgeTag');
   const navUsers = document.getElementById('nav-users');
@@ -259,12 +260,18 @@ function updateAuthUI(user) {
 
     if (roleBadge) {
       roleBadge.textContent = user.role.toUpperCase();
+      let badgeCls = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ';
       if (user.role === 'admin') {
-        roleBadge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-800';
+        badgeCls += 'bg-blue-100 text-blue-800';
       } else if (user.role === 'dosen') {
-        roleBadge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-purple-800';
+        badgeCls += 'bg-purple-100 text-purple-800';
       } else {
-        roleBadge.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800';
+        badgeCls += 'bg-emerald-100 text-emerald-800';
+      }
+      roleBadge.className = badgeCls;
+      if (mobileRoleBadge) {
+        mobileRoleBadge.textContent = user.role === 'mahasiswa' ? 'MHS' : user.role.toUpperCase();
+        mobileRoleBadge.className = 'sm:hidden whitespace-nowrap ' + badgeCls;
       }
     }
 
@@ -387,6 +394,17 @@ function switchTab(tabId) {
   const activeBtn = document.getElementById(`nav-${tabId}`);
   if (activeBtn) {
     activeBtn.className = 'nav-tab px-3.5 py-2 text-sm font-medium rounded-lg text-indigo-600 bg-indigo-50 flex items-center space-x-2 transition font-semibold';
+  }
+
+  // Sync active highlight on Mobile Nav Bar
+  document.querySelectorAll('.mobile-nav-tab').forEach(btn => {
+    btn.classList.remove('text-indigo-600', 'font-semibold');
+    btn.classList.add('text-slate-500');
+  });
+  const activeMobileBtn = document.getElementById(tabId === 'users' ? 'mobileNavUsers' : `mobile-nav-${tabId}`);
+  if (activeMobileBtn) {
+    activeMobileBtn.classList.remove('text-slate-500');
+    activeMobileBtn.classList.add('text-indigo-600', 'font-semibold');
   }
 
   // Hide all sections, show active
@@ -720,9 +738,9 @@ async function executeRemoteUnlock() {
       method: 'POST'
     });
 
-    if (res.duration === 0) {
+    if (res.duration === 0 || (res.duration && res.duration > 10000)) {
       closeUnlockModal();
-      showToast(res.message || `Pintu ${kode} terbuka (tetap terbuka sampai dikunci Admin)`, 'success');
+      showToast(res.message || `Pintu ${kode} berhasil dibuka`, 'success');
       loadRoomsData();
       return;
     }

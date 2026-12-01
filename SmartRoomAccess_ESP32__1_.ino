@@ -383,7 +383,14 @@ void flushPending() {
   while (f.available()) {
     String line = f.readStringUntil('\n'); line.trim();
     if (!line.length()) continue;
-    if (!failed && sent < 5 && mqtt.publish("room/merah/access-log", line.c_str())) sent++;
+    String topic = "room/merah/access-log";
+    JsonDocument doc;
+    if (!deserializeJson(doc, line) && doc["room"].is<const char*>()) {
+      String r = String((const char*)doc["room"]);
+      r.toLowerCase();
+      topic = "room/" + r + "/access-log";
+    }
+    if (!failed && sent < 5 && mqtt.publish(topic.c_str(), line.c_str())) sent++;
     else { failed = true; keep += line + "\n"; }
   }
   f.close();
@@ -451,6 +458,13 @@ void onMqttMessage(char* topic, byte* payload, unsigned int len) {
     lcdShow("Remote Unlock", "Ruang " + r);
     msgUntil = millis() + 2500;
     Serial.printf("[RELAY STATE] M=%d K=%d H=%d\n", relay1Open, relay2Open, relay3Open);
+  } else if (m.startsWith("unlock:")) {
+    unsigned long durSec = (unsigned long)m.substring(7).toInt();
+    unsigned long durMs = (durSec > 0) ? (durSec * 1000UL) : OPEN_MS;
+    openDoor(rNum, durMs);
+    lcdShow("Remote Unlock", "Ruang " + r);
+    msgUntil = millis() + 2500;
+    Serial.printf("[RELAY STATE] M=%d K=%d H=%d (%lus)\n", relay1Open, relay2Open, relay3Open, durMs / 1000);
   } else if (m == "lock") {
     closeDoor(rNum);
     lcdShow("Remote Lock", "Ruang " + r);
@@ -553,7 +567,6 @@ void setup() {
   // 5. Koneksi Wi-Fi menggunakan WiFiManager (bisa ganti Wi-Fi dari HP di lokasi Expo)
   lcdShow("Setup WiFi...", "AP:SmartRoomExpo");
   WiFiManager wm;
-  wm.resetSettings(); // Hapus Wi-Fi tersimpan (hapus baris ini setelah selesai setup Wi-Fi baru)
   wm.setConfigPortalTimeout(180); // batas waktu portal 3 menit
   if (!wm.autoConnect("SmartRoom-Expo-Setup", "12345678")) {
     Serial.println("[WiFi] Gagal konek / timeout, lanjut Mode Lokal (SPIFFS)");
